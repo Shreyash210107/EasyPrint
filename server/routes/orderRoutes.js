@@ -1,3 +1,4 @@
+
 const express = require('express');
 const crypto = require('crypto');
 const multer = require('multer');
@@ -5,7 +6,10 @@ const router = express.Router();
 
 const supabase = require('../config/supabase');
 
-// PDF upload configuration
+// ==========================================
+// PDF UPLOAD CONFIGURATION
+// ==========================================
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -21,7 +25,10 @@ const upload = multer({
   }
 });
 
-// Allowed order statuses
+// ==========================================
+// ALLOWED ORDER STATUSES
+// ==========================================
+
 const allowedStatuses = [
   'Pending',
   'Processing',
@@ -30,7 +37,10 @@ const allowedStatuses = [
   'Cancelled'
 ];
 
-// Validate actual PDF signature
+// ==========================================
+// VALIDATE PDF SIGNATURE
+// ==========================================
+
 const isValidPdf = (buffer) => {
   if (!Buffer.isBuffer(buffer) || buffer.length < 5) {
     return false;
@@ -39,7 +49,10 @@ const isValidPdf = (buffer) => {
   return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
 };
 
-// Verify admin authentication and email
+// ==========================================
+// VERIFY ADMIN AUTHENTICATION
+// ==========================================
+
 const verifyAdmin = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
@@ -78,7 +91,7 @@ const verifyAdmin = async (req, res, next) => {
     next();
 
   } catch (error) {
-    console.error('Authentication error:', error);
+    console.error('ADMIN AUTHENTICATION ERROR:', error);
 
     return res.status(401).json({
       success: false,
@@ -87,7 +100,10 @@ const verifyAdmin = async (req, res, next) => {
   }
 };
 
-// Format order response
+// ==========================================
+// FORMAT ORDER RESPONSE
+// ==========================================
+
 const formatOrder = (order) => ({
   id: order.id,
   orderToken: order.order_token,
@@ -102,185 +118,215 @@ const formatOrder = (order) => ({
 // CUSTOMER: CREATE ORDER
 // ==========================================
 
-router.post('/', (req, res, next) => {
-  upload.array('files', 10)(req, res, (error) => {
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        message: error.message || 'File upload validation failed.'
-      });
-    }
+router.post(
+  '/',
+  (req, res, next) => {
+    upload.array('files', 10)(req, res, (error) => {
+      if (error) {
+        console.error('FILE UPLOAD VALIDATION ERROR:', error);
 
-    next();
-  });
-}, async (req, res) => {
-
-  const uploadedPaths = [];
-
-  try {
-    // Validate customer information
-    const customerName =
-      typeof req.body.customerName === 'string'
-        ? req.body.customerName.trim()
-        : '';
-
-    const mobile =
-      typeof req.body.mobile === 'string'
-        ? req.body.mobile.trim()
-        : '';
-
-    if (
-      !customerName ||
-      customerName.length > 100 ||
-      !/^\d{10}$/.test(mobile)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please provide a valid name and 10-digit mobile number.'
-      });
-    }
-
-    // Parse document information safely
-    let documents;
-
-    try {
-      documents = JSON.parse(req.body.documents || '[]');
-    } catch {
-      return res.status(400).json({
-        success: false,
-        message: 'Invalid document information.'
-      });
-    }
-
-    if (
-      !Array.isArray(documents) ||
-      documents.length === 0 ||
-      documents.length > 10
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please select between 1 and 10 documents.'
-      });
-    }
-
-    // Check uploaded files
-    if (
-      !req.files ||
-      req.files.length === 0 ||
-      req.files.length !== documents.length
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: 'Please upload all selected PDF files.'
-      });
-    }
-
-    // Validate every PDF and its metadata BEFORE uploading anything
-    for (let i = 0; i < req.files.length; i++) {
-      const file = req.files[i];
-      const document = documents[i];
-
-      if (!isValidPdf(file.buffer)) {
         return res.status(400).json({
           success: false,
-          message: `${file.originalname} is not a valid PDF file.`
+          message: error.message || 'File upload validation failed.'
         });
       }
 
+      next();
+    });
+  },
+  async (req, res) => {
+
+    const uploadedPaths = [];
+
+    try {
+      // Validate customer information
+
+      const customerName =
+        typeof req.body.customerName === 'string'
+          ? req.body.customerName.trim()
+          : '';
+
+      const mobile =
+        typeof req.body.mobile === 'string'
+          ? req.body.mobile.trim()
+          : '';
+
       if (
-        !document ||
-        typeof document.fileName !== 'string' ||
-        !document.fileName.trim() ||
-        document.fileName.length > 255 ||
-        !document.settings ||
-        typeof document.settings !== 'object' ||
-        Array.isArray(document.settings)
+        !customerName ||
+        customerName.length > 100 ||
+        !/^\d{10}$/.test(mobile)
       ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please provide a valid name and 10-digit mobile number.'
+        });
+      }
+
+      // Parse document information
+
+      let documents;
+
+      try {
+        documents = JSON.parse(req.body.documents || '[]');
+      } catch (error) {
         return res.status(400).json({
           success: false,
           message: 'Invalid document information.'
         });
       }
-    }
 
-    // Generate unique order token
-    const orderToken =
-      'SX' + crypto.randomBytes(4).toString('hex').toUpperCase();
-
-    const savedDocuments = [];
-
-    // Upload validated PDFs
-    for (let i = 0; i < req.files.length; i++) {
-      const file = req.files[i];
-      const document = documents[i];
-
-      const storagePath =
-        `${orderToken}/${crypto.randomUUID()}.pdf`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('customer-documents')
-        .upload(storagePath, file.buffer, {
-          contentType: 'application/pdf',
-          upsert: false
+      if (
+        !Array.isArray(documents) ||
+        documents.length === 0 ||
+        documents.length > 10
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please select between 1 and 10 documents.'
         });
-
-      if (uploadError) {
-        throw uploadError;
       }
 
-      uploadedPaths.push(storagePath);
+      // Validate uploaded files
 
-      savedDocuments.push({
-        fileName: document.fileName.trim(),
-        fileSize: file.size,
-        settings: document.settings,
-        storagePath
+      if (
+        !req.files ||
+        req.files.length === 0 ||
+        req.files.length !== documents.length
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: 'Please upload all selected PDF files.'
+        });
+      }
+
+      // Validate all PDFs and metadata before uploading
+
+      for (let i = 0; i < req.files.length; i++) {
+        const file = req.files[i];
+        const document = documents[i];
+
+        if (!isValidPdf(file.buffer)) {
+          return res.status(400).json({
+            success: false,
+            message: `${file.originalname} is not a valid PDF file.`
+          });
+        }
+
+        if (
+          !document ||
+          typeof document.fileName !== 'string' ||
+          !document.fileName.trim() ||
+          document.fileName.length > 255 ||
+          !document.settings ||
+          typeof document.settings !== 'object' ||
+          Array.isArray(document.settings)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: 'Invalid document information.'
+          });
+        }
+      }
+
+      // Generate original SX token format
+
+      const orderToken =
+        'SX' + crypto.randomBytes(4).toString('hex').toUpperCase();
+
+      console.log('Creating order:', orderToken);
+
+      const savedDocuments = [];
+
+      // Upload PDFs to Supabase Storage
+
+      for (let i = 0; i < req.files.length; i++) {
+        const file = req.files[i];
+        const document = documents[i];
+
+        const storagePath =
+          `${orderToken}/${crypto.randomUUID()}.pdf`;
+
+        const { error: uploadError } = await supabase.storage
+          .from('customer-documents')
+          .upload(storagePath, file.buffer, {
+            contentType: 'application/pdf',
+            upsert: false
+          });
+
+        if (uploadError) {
+          console.error('SUPABASE STORAGE ERROR:', uploadError);
+          throw uploadError;
+        }
+
+        uploadedPaths.push(storagePath);
+
+        savedDocuments.push({
+          fileName: document.fileName.trim(),
+          fileSize: file.size,
+          settings: document.settings,
+          storagePath
+        });
+      }
+
+      // Insert order into Supabase database
+
+      const { data, error } = await supabase
+        .from('orders')
+        .insert([{
+          order_token: orderToken,
+          customer_name: customerName,
+          mobile,
+          status: 'Pending',
+          documents: savedDocuments
+        }])
+        .select()
+        .single();
+
+      if (error) {
+        console.error('SUPABASE DATABASE ERROR:', error);
+        throw error;
+      }
+
+      console.log('ORDER CREATED SUCCESSFULLY:', orderToken);
+
+      return res.status(201).json({
+        success: true,
+        message: 'Order placed successfully!',
+        order: formatOrder(data)
+      });
+
+    } catch (error) {
+      console.error('CREATE ORDER ERROR:', {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint
+      });
+
+      // Remove uploaded PDFs if order creation fails
+
+      if (uploadedPaths.length > 0) {
+        try {
+          const { error: cleanupError } = await supabase.storage
+            .from('customer-documents')
+            .remove(uploadedPaths);
+
+          if (cleanupError) {
+            console.error('STORAGE CLEANUP ERROR:', cleanupError);
+          }
+
+        } catch (cleanupError) {
+          console.error('STORAGE CLEANUP FAILED:', cleanupError);
+        }
+      }
+
+      return res.status(500).json({
+        success: false,
+        message: 'Unable to place order. Please try again.'
       });
     }
-
-    // Save order in Supabase database
-    const { data, error } = await supabase
-      .from('orders')
-      .insert([{
-        order_token: orderToken,
-        customer_name: customerName,
-        mobile,
-        status: 'Pending',
-        documents: savedDocuments
-      }])
-      .select()
-      .single();
-
-    if (error) {
-      throw error;
-    }
-
-    return res.status(201).json({
-      success: true,
-      message: 'Order placed successfully!',
-      order: formatOrder(data)
-    });
-
-  } catch (error) {
-    console.error('Create order error:', error);
-
-    // Remove uploaded files if order creation fails
-    if (uploadedPaths.length > 0) {
-      const { error: cleanupError } = await supabase.storage
-        .from('customer-documents')
-        .remove(uploadedPaths);
-
-      if (cleanupError) {
-        console.error('Storage cleanup error:', cleanupError);
-      }
-    }
-
-    return res.status(500).json({
-      success: false,
-      message: 'Unable to place order.'
-    });
   }
-});
+);
 
 // ==========================================
 // ADMIN: GET ALL ORDERS
@@ -297,15 +343,15 @@ router.get('/', verifyAdmin, async (req, res) => {
       throw error;
     }
 
-    res.json({
+    return res.json({
       success: true,
       orders: data.map(formatOrder)
     });
 
   } catch (error) {
-    console.error('Fetch orders error:', error);
+    console.error('FETCH ORDERS ERROR:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Unable to fetch orders.'
     });
@@ -346,16 +392,16 @@ router.patch('/:orderToken/status', verifyAdmin, async (req, res) => {
       throw error;
     }
 
-    res.json({
+    return res.json({
       success: true,
       message: 'Order status updated successfully.',
       order: formatOrder(data)
     });
 
   } catch (error) {
-    console.error('Update status error:', error);
+    console.error('UPDATE STATUS ERROR:', error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: 'Unable to update order status.'
     });
@@ -415,15 +461,15 @@ router.get(
         throw urlError;
       }
 
-      res.json({
+      return res.json({
         success: true,
         downloadUrl: data.signedUrl
       });
 
     } catch (error) {
-      console.error('PDF download error:', error);
+      console.error('PDF DOWNLOAD ERROR:', error);
 
-      res.status(500).json({
+      return res.status(500).json({
         success: false,
         message: 'Unable to generate PDF download link.'
       });
