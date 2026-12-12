@@ -7,8 +7,10 @@ import {
   User,
   Phone,
   CheckCircle,
-  ArrowLeft
+  ArrowLeft,
+  Loader2
 } from 'lucide-react';
+
 import API from '../../services/api';
 
 export default function OrderSummary() {
@@ -25,6 +27,8 @@ export default function OrderSummary() {
   const handlePlaceOrder = async (e) => {
     e.preventDefault();
 
+    if (loading) return;
+
     if (!customerName.trim()) {
       setError('Please enter your full name.');
       return;
@@ -35,8 +39,20 @@ export default function OrderSummary() {
       return;
     }
 
-    if (documents.length === 0) {
-      setError('Please upload your PDFs again.');
+    if (!documents.length) {
+      setError('No documents found. Please upload your PDFs again.');
+      return;
+    }
+
+    const invalidDocument = documents.find(
+      (doc) =>
+        !doc.file ||
+        !(doc.file instanceof File) ||
+        doc.file.type !== 'application/pdf'
+    );
+
+    if (invalidDocument) {
+      setError('One or more documents are invalid. Please upload your PDFs again.');
       return;
     }
 
@@ -63,19 +79,40 @@ export default function OrderSummary() {
 
       const response = await API.post('/orders', formData);
 
-      if (response.data.success) {
+      if (response.data?.success && response.data?.order) {
         navigate('/confirmation', {
-          state: { order: response.data.order }
+          replace: true,
+          state: {
+            order: response.data.order
+          }
         });
+      } else {
+        setError(
+          response.data?.message ||
+          'Order could not be completed. Please try again.'
+        );
       }
 
-    } catch (error) {
-      console.error('Order submission error:', error);
+    } catch (err) {
+      console.error('Order submission failed:', {
+        message: err.message,
+        status: err.response?.status,
+        response: err.response?.data,
+        url: err.config?.baseURL
+          ? `${err.config.baseURL}${err.config.url || ''}`
+          : 'Unknown API URL'
+      });
 
-      setError(
-        error.response?.data?.message ||
-        'Unable to place your order. Please try again.'
-      );
+      if (!err.response) {
+        setError(
+          'Unable to connect to the printing server. Please try again in a moment.'
+        );
+      } else {
+        setError(
+          err.response.data?.message ||
+          'Unable to place your order. Please try again.'
+        );
+      }
 
     } finally {
       setLoading(false);
@@ -86,9 +123,9 @@ export default function OrderSummary() {
     <div className="order-summary-page">
       <div className="order-summary-container">
 
-        {/* Page Heading */}
         <div className="mb-8">
           <button
+            type="button"
             onClick={() => navigate('/upload')}
             className="flex items-center gap-2 text-blue-600 font-medium hover:text-blue-800 mb-5"
           >
@@ -105,44 +142,43 @@ export default function OrderSummary() {
           </p>
         </div>
 
-        {/* Document Section */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-7">
-          <div className="flex items-center justify-between mb-6">
-            <div className="flex items-center gap-3">
-              <div className="bg-blue-100 p-3 rounded-xl text-blue-600">
-                <FileText size={24} />
-              </div>
 
-              <div>
-                <h2 className="text-xl font-bold text-slate-800">
-                  Uploaded Documents
-                </h2>
+          <div className="flex items-center gap-3 mb-6">
+            <div className="bg-blue-100 p-3 rounded-xl text-blue-600">
+              <FileText size={24} />
+            </div>
 
-                <p className="text-sm text-slate-500">
-                  {documents.length} PDF file(s)
-                </p>
-              </div>
+            <div>
+              <h2 className="text-xl font-bold text-slate-800">
+                Uploaded Documents
+              </h2>
+
+              <p className="text-sm text-slate-500">
+                {documents.length} PDF file(s)
+              </p>
             </div>
           </div>
 
-          {documents.map((doc) => (
+          {documents.map((doc, index) => (
             <div
-              key={doc.id}
+              key={doc.id || index}
               className="border border-slate-200 rounded-xl p-5 mb-4 last:mb-0"
             >
-
               <div className="flex flex-col items-center gap-2 mb-5 text-center">
                 <div className="bg-red-50 text-red-500 p-3 rounded-lg">
                   <FileText size={25} />
                 </div>
 
                 <div className="w-full text-center">
-                  <h3 className="font-semibold text-slate-800 break-all text-center">
-                    {doc.file.name}
+                  <h3 className="font-semibold text-slate-800 break-all">
+                    {doc.file?.name || 'Document'}
                   </h3>
 
                   <p className="text-sm text-slate-500 mt-1">
-                    {(doc.file.size / 1024).toFixed(2)} KB
+                    {doc.file
+                      ? `${(doc.file.size / 1024).toFixed(2)} KB`
+                      : ''}
                   </p>
                 </div>
               </div>
@@ -151,51 +187,55 @@ export default function OrderSummary() {
                 <div>
                   <p className="text-xs text-slate-500">Print Side</p>
                   <p className="font-medium text-slate-800">
-                    {doc.settings.printSide === 'single' ? 'Single Side' : 'Double Side'}
+                    {doc.settings?.printSide === 'single'
+                      ? 'Single Side'
+                      : 'Double Side'}
                   </p>
                 </div>
 
                 <div>
                   <p className="text-xs text-slate-500">Paper Size</p>
                   <p className="font-medium text-slate-800">
-                    {doc.settings.paperSize}
+                    {doc.settings?.paperSize}
                   </p>
                 </div>
 
                 <div>
                   <p className="text-xs text-slate-500">Colour Mode</p>
                   <p className="font-medium text-slate-800">
-                    {doc.settings.colourMode === 'bw' ? 'Black & White' : 'Colour'}
+                    {doc.settings?.colourMode === 'bw'
+                      ? 'Black & White'
+                      : 'Colour'}
                   </p>
                 </div>
 
                 <div>
                   <p className="text-xs text-slate-500">Copies</p>
                   <p className="font-medium text-slate-800">
-                    {doc.settings.copies}
+                    {doc.settings?.copies}
                   </p>
                 </div>
 
                 <div>
                   <p className="text-xs text-slate-500">Pages Per Sheet</p>
                   <p className="font-medium text-slate-800">
-                    {doc.settings.pagesPerSheet}
+                    {doc.settings?.pagesPerSheet}
                   </p>
                 </div>
 
                 <div>
                   <p className="text-xs text-slate-500">Orientation</p>
                   <p className="font-medium text-slate-800 capitalize">
-                    {doc.settings.orientation}
+                    {doc.settings?.orientation}
                   </p>
                 </div>
 
                 <div>
                   <p className="text-xs text-slate-500">Page Range</p>
                   <p className="font-medium text-slate-800">
-                    {doc.settings.pageRange === 'all'
+                    {doc.settings?.pageRange === 'all'
                       ? 'All Pages'
-                      : doc.settings.customPages}
+                      : doc.settings?.customPages}
                   </p>
                 </div>
               </div>
@@ -203,8 +243,8 @@ export default function OrderSummary() {
           ))}
         </div>
 
-        {/* Customer Details */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 md:p-8">
+
           <div className="flex items-center gap-3 mb-6">
             <div className="bg-blue-100 p-3 rounded-xl text-blue-600">
               <User size={24} />
@@ -222,6 +262,7 @@ export default function OrderSummary() {
           </div>
 
           <form onSubmit={handlePlaceOrder} className="space-y-5">
+
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-2">
                 Full Name
@@ -229,6 +270,8 @@ export default function OrderSummary() {
 
               <input
                 type="text"
+                required
+                maxLength={100}
                 placeholder="Enter your full name"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
@@ -244,24 +287,34 @@ export default function OrderSummary() {
 
               <input
                 type="tel"
+                required
                 inputMode="numeric"
+                maxLength={10}
                 placeholder="Enter your 10-digit mobile number"
                 value={mobile}
                 onChange={(e) =>
-                  setMobile(e.target.value.replace(/\D/g, '').slice(0, 10))
+                  setMobile(
+                    e.target.value.replace(/\D/g, '').slice(0, 10)
+                  )
                 }
                 className="w-full border border-slate-300 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition"
               />
             </div>
 
             {error && (
-              <div className="bg-red-50 border border-red-200 text-red-600 rounded-xl p-3 text-sm">
+              <div
+                role="alert"
+                className="bg-red-50 border border-red-200 text-red-600 rounded-xl p-4 text-sm"
+              >
                 {error}
               </div>
             )}
 
             <div className="bg-blue-50 rounded-xl p-4 flex gap-3">
-              <CheckCircle className="text-blue-600 shrink-0" size={21} />
+              <CheckCircle
+                className="text-blue-600 shrink-0"
+                size={21}
+              />
 
               <p className="text-sm text-blue-800">
                 Please verify your details before placing your order.
@@ -271,12 +324,22 @@ export default function OrderSummary() {
 
             <button
               type="submit"
-              disabled={loading}
-              className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-3 cursor-pointer"
+              disabled={loading || documents.length === 0}
+              className="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-bold py-4 rounded-xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-3 cursor-pointer disabled:cursor-not-allowed"
             >
-              <Printer size={21} />
-              {loading ? 'Placing Your Order...' : 'Place Order'}
+              {loading ? (
+                <>
+                  <Loader2 size={21} className="animate-spin" />
+                  Placing Your Order...
+                </>
+              ) : (
+                <>
+                  <Printer size={21} />
+                  Place Order
+                </>
+              )}
             </button>
+
           </form>
         </div>
 
