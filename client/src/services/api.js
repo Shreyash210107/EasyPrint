@@ -3,7 +3,7 @@ import axios from 'axios';
 import supabase from '../lib/supabase';
 
 const API = axios.create({
-  baseURL: 'http://localhost:5000/api',
+  baseURL: 'https://easyprint-9bb0.onrender.com/api',
 });
 
 API.interceptors.request.use(async (config) => {
